@@ -1,6 +1,6 @@
 // Text-to-speech (built-in speechSynthesis) and offline speech recognition (Vosk, in-page).
 /* global Vosk */
-import { GRAMMAR, parseNumbers } from './numbers.js';
+import { grammarUpTo, parseNumbers } from './numbers.js';
 
 const MODEL_URL = new URL('../models/vosk-model-small-en-us-0.15.tar.gz', import.meta.url).href;
 
@@ -57,6 +57,22 @@ export function stopSpeaking() {
 // ---------- Microphone + recognizer ----------
 let audioCtx = null, recognizer = null, procNode = null, micReady = null;
 let listener = null; // the active listenForAnswer() call, if any
+let answerMax = 100; // the recognizer only listens for numbers 0..answerMax
+
+function makeRecognizer() {
+  recognizer?.remove();
+  recognizer = new model.KaldiRecognizer(audioCtx.sampleRate, grammarUpTo(answerMax));
+  recognizer.on('partialresult', m => listener?.partial(m.result.partial || ''));
+  recognizer.on('result', m => listener?.result(m.result.text || ''));
+}
+
+// Only listen for numbers up to the biggest possible answer this round. Fewer choices means fewer
+// mix-ups (a mumbled "three" can't come out as "forty" if 40 isn't on the list).
+export function setAnswerRange(max) {
+  if (max === answerMax) return;
+  answerMax = max;
+  if (recognizer) makeRecognizer();
+}
 
 // Call from a click handler: browsers only allow audio/mic to start after a user tap.
 export function initMic() {
@@ -70,9 +86,7 @@ export function initMic() {
       audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 },
     });
     await modelReady;
-    recognizer = new model.KaldiRecognizer(audioCtx.sampleRate, GRAMMAR);
-    recognizer.on('partialresult', m => listener?.partial(m.result.partial || ''));
-    recognizer.on('result', m => listener?.result(m.result.text || ''));
+    makeRecognizer();
 
     // ScriptProcessor is deprecated but supported everywhere, including older tablets.
     procNode = audioCtx.createScriptProcessor(4096, 1, 1);

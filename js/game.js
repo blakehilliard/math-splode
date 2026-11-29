@@ -1,7 +1,7 @@
 // Screens and round logic: menu -> round of 20 questions -> victory.
 import { OPERATIONS, getLevel, setLevel } from './storage.js';
 import { maxNumber, maxLevel } from './levels.js';
-import { modelReady, initMic, speak, stopSpeaking, listenForAnswer, cancelListening } from './speech.js';
+import { modelReady, initMic, setAnswerRange, speak, stopSpeaking, listenForAnswer, cancelListening } from './speech.js';
 
 const QUESTIONS_PER_ROUND = 20;
 const ANSWER_TIME_MS = 10000;
@@ -117,6 +117,9 @@ async function startRound(op) {
   show('play');
 
   try {
+    // Biggest answer possible at this level, e.g. 2 for addition level 1 (1 + 1).
+    const max = maxNumber(op, level);
+    setAnswerRange(OPS[op].calc(max, op === 'subtraction' ? 0 : max));
     await initMic();
   } catch (err) {
     if (round !== r) return;

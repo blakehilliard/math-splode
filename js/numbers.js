@@ -6,6 +6,11 @@ export const WORDS = {
 };
 export const TENS = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
 
+// How young kids often say some numbers. Each one is added to the recognizer's word list, so it
+// has a close match for e.g. "fray" instead of forcing it onto a real number like "forty".
+// Every word here must be in the speech model's vocabulary, or the recognizer ignores it.
+export const KID_WORDS = { fray: 3, frey: 3, free: 3 };
+
 export function numberToWords(n) {
   const ones = Object.keys(WORDS), tens = Object.keys(TENS);
   if (n < 20) return ones[n];
@@ -21,10 +26,11 @@ export function parseNumbers(transcript) {
   let total = null;
   const flush = () => { if (total !== null) found.add(total); total = null; };
   for (const w of tokens) {
+    const unit = w in WORDS ? WORDS[w] : KID_WORDS[w];
     if (w in TENS) { flush(); total = TENS[w]; }
-    else if (w in WORDS) {
-      if (total !== null && total % 10 === 0 && total >= 20 && WORDS[w] < 10) total += WORDS[w];
-      else { flush(); total = WORDS[w]; }
+    else if (unit !== undefined) {
+      if (total !== null && total % 10 === 0 && total >= 20 && unit < 10) total += unit;
+      else { flush(); total = unit; }
     }
     else if (w === 'hundred') { total = (total ?? 1) * 100; }
     else flush();
@@ -33,10 +39,14 @@ export function parseNumbers(transcript) {
   return [...found];
 }
 
-// Each number 0–100 is its own whole phrase, so the recognizer weighs "seventy" as one unit
-// against "seven". [unk] catches anything that isn't a number.
-export const GRAMMAR = JSON.stringify([
-  ...Array.from({ length: 101 }, (_, n) => numberToWords(n)),
-  'a hundred', // 10 × 10
-  '[unk]',
-]);
+// The recognizer's word list: numbers 0..max, each as a whole phrase (so it weighs "seventy" as
+// one unit against "seven"). Keeping max to the biggest possible answer means it can't mishear
+// "three" as "forty" when 40 isn't an option. [unk] catches anything that isn't a number.
+export function grammarUpTo(max = 100) {
+  const words = Array.from({ length: max + 1 }, (_, n) => numberToWords(n));
+  if (max >= 100) words.push('a hundred'); // 10 × 10
+  for (const [w, n] of Object.entries(KID_WORDS)) if (n <= max) words.push(w);
+  words.push('[unk]');
+  return JSON.stringify(words);
+}
+export const GRAMMAR = grammarUpTo(100);
