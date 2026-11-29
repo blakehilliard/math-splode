@@ -34,10 +34,34 @@ function shuffle(arr) {
   return arr;
 }
 
+// How a round's questions are picked, so practice leans toward the level's newest (biggest) number:
+// - at least MIN_NEWEST questions use the biggest number (subtraction: subtracting from it),
+// - the rest are random, but a problem's chance is its biggest number + 1 (so 5+4 is 3x as
+//   likely as 0+1). Set weight to 1 for fully random picks, or square it for a stronger lean.
+const MIN_NEWEST = 2;
+const weight = q => Math.max(q.a, q.b) + 1;
+
 // Up to 20 different questions. Low levels have fewer possible problems (e.g. 4 at addition
-// level 1: 0+0, 0+1, 1+0, 1+1), so those rounds are shorter instead of repeating questions.
-const pickRound = (op, level) =>
-  shuffle(allQuestions(op, maxNumber(op, level))).slice(0, QUESTIONS_PER_ROUND);
+// level 1: 0+0, 0+1, 1+0, 1+1), so those rounds use all of them instead of repeating questions.
+export function pickRound(op, level) {
+  const max = maxNumber(op, level);
+  let pool = allQuestions(op, max);
+  if (pool.length <= QUESTIONS_PER_ROUND) return shuffle(pool);
+
+  // The guaranteed newest-number questions.
+  const usesMax = q => q.a === max || q.b === max;
+  const picked = shuffle(pool.filter(usesMax)).slice(0, MIN_NEWEST);
+  pool = pool.filter(q => !picked.includes(q));
+
+  // Weighted random picks for the rest, without repeats.
+  while (picked.length < QUESTIONS_PER_ROUND) {
+    let r = Math.random() * pool.reduce((sum, q) => sum + weight(q), 0);
+    let i = 0;
+    while ((r -= weight(pool[i])) > 0) i++;
+    picked.push(...pool.splice(i, 1));
+  }
+  return shuffle(picked);
+}
 
 const levelText = (op, level) => `Level ${level} / ${maxLevel(op)}`;
 const questionText = (op, q) => `${q.a} ${OPS[op].symbol} ${q.b}`;
