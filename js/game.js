@@ -1,6 +1,6 @@
 // Screens and round logic: menu -> round of 20 questions -> victory.
 import { OPERATIONS, getLevel, setLevel } from './storage.js';
-import { maxNumber, maxLevel } from './levels.js';
+import { levelCap, maxLevel, problemsForLevel, difficulty } from './levels.js';
 import { modelReady, initMic, setAnswerRange, speak, stopSpeaking, listenForAnswer, cancelListening } from './speech.js';
 
 const QUESTIONS_PER_ROUND = 20;
@@ -16,14 +16,11 @@ const $ = sel => document.querySelector(sel);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 // ---------- Questions ----------
-// Every problem whose numbers are all between 0 and max.
-function allQuestions(op, max) {
-  const qs = [];
-  for (let a = 0; a <= max; a++) {
-    // Subtraction: b <= a, so the answer is never negative.
-    for (let b = 0; b <= (op === 'subtraction' ? a : max); b++) qs.push({ a, b });
-  }
-  return qs.map(q => ({ ...q, answer: OPS[op].calc(q.a, q.b) }));
+// Every problem allowed at this level, with its answer and difficulty (see levels.js).
+function allQuestions(op, level) {
+  return problemsForLevel(op, level).map(q => ({
+    ...q, answer: OPS[op].calc(q.a, q.b), difficulty: difficulty(op, q.a, q.b),
+  }));
 }
 
 function shuffle(arr) {
@@ -34,23 +31,23 @@ function shuffle(arr) {
   return arr;
 }
 
-// How a round's questions are picked, so practice leans toward the level's newest (biggest) number:
-// - at least MIN_NEWEST questions use the biggest number (subtraction: subtracting from it),
-// - the rest are random, but a problem's chance is its biggest number + 1 (so 5+4 is 3x as
-//   likely as 0+1). Set weight to 1 for fully random picks, or square it for a stronger lean.
+// How a round's questions are picked, so practice leans toward what the level just unlocked:
+// - at least MIN_NEWEST questions have the level's newest answer (subtraction: start from the
+//   newest number),
+// - the rest are random, but a problem's chance is its difficulty + 1 (so 5+4 is 5x as likely
+//   as 0+1). Set weight to 1 for fully random picks, or square it for a stronger lean.
 const MIN_NEWEST = 2;
-const weight = q => Math.max(q.a, q.b) + 1;
+const weight = q => q.difficulty + 1;
 
-// Up to 20 different questions. Low levels have fewer possible problems (e.g. 4 at addition
-// level 1: 0+0, 0+1, 1+0, 1+1), so those rounds use all of them instead of repeating questions.
+// Up to 20 different questions. Low levels have fewer possible problems (e.g. 3 at addition
+// level 1: 0+0, 0+1, 1+0), so those rounds use all of them instead of repeating questions.
 export function pickRound(op, level) {
-  const max = maxNumber(op, level);
-  let pool = allQuestions(op, max);
+  let pool = allQuestions(op, level);
   if (pool.length <= QUESTIONS_PER_ROUND) return shuffle(pool);
 
-  // The guaranteed newest-number questions.
-  const usesMax = q => q.a === max || q.b === max;
-  const picked = shuffle(pool.filter(usesMax)).slice(0, MIN_NEWEST);
+  // The guaranteed newest-answer questions.
+  const cap = levelCap(op, level);
+  const picked = shuffle(pool.filter(q => q.difficulty === cap)).slice(0, MIN_NEWEST);
   pool = pool.filter(q => !picked.includes(q));
 
   // Weighted random picks for the rest, without repeats.
@@ -141,9 +138,8 @@ async function startRound(op) {
   show('play');
 
   try {
-    // Biggest answer possible at this level, e.g. 2 for addition level 1 (1 + 1).
-    const max = maxNumber(op, level);
-    setAnswerRange(OPS[op].calc(max, op === 'subtraction' ? 0 : max));
+    // Biggest answer possible at this level (subtraction: the starting number, minus 0).
+    setAnswerRange(levelCap(op, level));
     await initMic();
   } catch (err) {
     if (round !== r) return;
